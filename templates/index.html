@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Staff Trading Finish PRO | RU Market</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        body { background-color: #0b0e11; color: #e1e1e1; font-family: 'Inter', sans-serif; }
+        .glass-card { background: #161a1e; border: 1px solid #2b2f36; border-radius: 12px; }
+        .btn-blue { background: #007aff; transition: 0.3s; }
+        .btn-blue:hover { background: #005bb5; box-shadow: 0 0 15px rgba(0, 122, 255, 0.4); }
+        #alertToast { transition: 0.5s; transform: translateY(100px); }
+        #alertToast.show { transform: translateY(0); }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <div class="flex justify-between items-end mb-8">
+            <div>
+                <h1 class="text-3xl font-black tracking-tighter text-blue-500">STAFF TRADING <span class="text-white">FINISH</span></h1>
+                <p class="text-gray-500 text-xs font-bold mt-1">PROFESSIONAL RU-MARKET TERMINAL</p>
+            </div>
+            <div class="text-right">
+                <p class="text-gray-500 text-xs mb-1">ДЕПОЗИТ</p>
+                <p class="text-2xl font-mono font-bold text-green-500">100 000.00 ₽</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-6">
+            <!-- Секция графика -->
+            <div class="col-span-12 lg:col-span-8">
+                <div class="glass-card p-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <select id="asset" class="bg-gray-800 border-none text-white rounded-lg px-4 py-2 outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="SBER">СБЕРБАНК (SBER)</option>
+                            <option value="GAZP">ГАЗПРОМ (GAZP)</option>
+                            <option value="LKOH">ЛУКОЙЛ (LKOH)</option>
+                            <option value="ROSN">РОСНЕФТЬ (ROSN)</option>
+                        </select>
+                        <div id="priceDisplay" class="text-3xl font-mono font-bold text-blue-400">--- ₽</div>
+                    </div>
+                    
+                    <!-- Наш собственный график -->
+                    <div class="relative h-[350px]">                        <canvas id="customChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Боковая панель -->
+            <div class="col-span-12 lg:col-span-4 space-y-6">
+                <!-- Алерты -->
+                <div class="glass-card p-6">
+                    <h3 class="text-sm font-bold text-gray-400 mb-4 tracking-widest uppercase">Установить уведомление</h3>
+                    <div class="relative">
+                        <input type="number" id="targetPrice" placeholder="Цена срабатывания" 
+                               class="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-white outline-none focus:border-blue-500 mb-4">
+                        <span class="absolute right-3 top-3 text-gray-600">₽</span>
+                    </div>
+                    <button onclick="saveAlert()" class="w-full btn-blue py-3 rounded-lg font-bold text-sm">ПОСТАВИТЬ АЛЕРТ</button>
+                </div>
+
+                <!-- Аналитика -->
+                <div class="glass-card p-6">
+                    <h3 class="text-sm font-bold text-gray-400 mb-4 tracking-widest uppercase">Анализ ИИ</h3>
+                    <div class="space-y-4">
+                        <div class="flex justify-between items-center">
+                            <span class="text-xs text-gray-500">Тренд (1ч):</span>
+                            <span class="text-xs font-bold text-green-500">ВОСХОДЯЩИЙ</span>
+                        </div>
+                        <div class="h-1 w-full bg-gray-800 rounded-full overflow-hidden">
+                            <div class="h-full bg-blue-500" style="width: 65%"></div>
+                        </div>
+                        <p class="text-[10px] text-gray-500 leading-relaxed italic">
+                            * На основе данных объема торгов за последние 24 часа. Рекомендуется удерживать позиции.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Alert -->
+    <div id="alertToast" class="fixed bottom-8 right-8 glass-card border-blue-500 p-5 shadow-2xl flex items-center gap-4 bg-gray-900/90 hidden">
+        <div class="bg-blue-500 p-2 rounded-full">🔔</div>
+        <div>
+            <p class="text-xs text-gray-400 font-bold">РЫНОЧНЫЙ СИГНАЛ</p>
+            <p id="alertMsg" class="text-sm font-bold text-white"></p>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let currentAsset = "SBER";
+        let myChart;
+
+        // --- ИНИЦИАЛИЗАЦИЯ СОБСТВЕННОГО ГРАФИКА ---
+        const ctx = document.getElementById('customChart').getContext('2d');
+        
+        function initChart(initialData) {
+            if (myChart) myChart.destroy();
+            
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: initialData.labels,
+                    datasets: [{
+                        label: 'Цена',
+                        data: initialData.history,
+                        borderColor: '#007aff',
+                        borderWidth: 3,
+                        backgroundColor: (context) => {
+                            const gradient = ctx.createLinearGradient(0, 0, 0, 400);
+                            gradient.addColorStop(0, 'rgba(0, 122, 255, 0.3)');
+                            gradient.addColorStop(1, 'rgba(0, 122, 255, 0)');
+                            return gradient;
+                        },
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 0,
+                        pointHoverRadius: 5
+                    }]
+                },
+                options: {
+                    responsive:true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { display: false },
+                        y: {
+                            grid: { color: '#1c2127' },
+                            ticks: { color: '#5a5f66', font: { size: 10 } }
+                        }
+                    },
+                    animation: { duration: 0 }
+                }
+            });
+        }
+
+        // Загрузка начальных данных
+        function loadHistory(symbol) {
+            fetch(`/get_initial_data/${symbol}`)
+                .then(res => res.json())
+                .then(data => initChart(data));
+        }
+
+        loadHistory(currentAsset);
+
+        // Получение данных по сокету
+        socket.on('market_data', function(data) {
+            if (data.symbol === currentAsset) {
+                document.getElementById('priceDisplay').innerText = `${data.price} ₽`;
+                
+                // Обновление графика
+                myChart.data.labels.push(data.time);
+                myChart.data.datasets[0].data.push(data.price);
+                
+                if (myChart.data.labels.length > 50) {
+                    myChart.data.labels.shift();
+                    myChart.data.datasets[0].data.shift();
+                }
+                myChart.update();
+            }
+        });
+
+        // Работа с алертами
+        socket.on('alert_ring', function(data) {
+            const toast = document.getElementById('alertToast');
+            document.getElementById('alertMsg').innerText = data.msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 6000);
+            new Audio('https://www.soundjay.com/buttons/beep-07.mp3').play();
+        });
+
+        function saveAlert() {
+            const price = document.getElementById('targetPrice').value;
+            fetch('/set_alert', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ symbol: currentAsset, price: price })
+            }).then(() => alert("Уведомление создано!"));
+        }
+
+        document.getElementById('asset').addEventListener('change', (e) => {
+            currentAsset = e.target.value;
+            loadHistory(currentAsset);
+        });
+    </script>
+</body>
+</html>
