@@ -1,15 +1,17 @@
+import eventlet
+eventlet.monkey_patch()
+
 from flask import Flask, render_template, request, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_socketio import SocketIO, emit
 import random
 import time
-import threading
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'stav_finish_pro'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///database.db'
 db = SQLAlchemy(app)
-socketio = SocketIO(app, cors_allowed_origins="*")
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet')
 
 # --- МОДЕЛИ ДАННЫХ ---
 class Alert(db.Model):
@@ -44,7 +46,7 @@ def market_engine():
                 # Имитируем волатильность
                 change = random.uniform(-0.002, 0.002)
                 stocks_data[s]["price"] = round(stocks_data[s]["price"] * (1 + change), 2)
-                
+
                 # Добавляем в историю (храним последние 50 точек)
                 stocks_data[s]["history"].append(stocks_data[s]["price"])
                 if len(stocks_data[s]["history"]) > 50:
@@ -63,10 +65,11 @@ def market_engine():
                     socketio.emit('alert_ring', {'msg': f"🔔 {s} достиг отметки {alert.target_price}₽!"})
                     alert.is_active = False
                     db.session.commit()
-                    
-        time.sleep(2)
 
-threading.Thread(target=market_engine, daemon=True).start()
+        socketio.sleep(2)
+
+# Запускаем движок как фоновую задачу SocketIO (совместимо с eventlet/gunicorn)
+socketio.start_background_task(market_engine)
 
 @app.route('/')
 def index():
